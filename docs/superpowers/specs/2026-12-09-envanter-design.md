@@ -128,6 +128,10 @@ Yeni eklenti, `WoW_Forever_Addonlarim` deposunda Yolbul'un yanında. Adı benim 
   etkilenmemesi için kareler `UIParent`'a bağlı ayrı bir çerçevede, ekran pikseline göre boyutlanır.
 - Büyük ya da Kapalı haldeyken işaret gizlenir.
 - Renkler ve boyut eklenti ile Deck arasında sabit bir sözleşmedir; ikisinde aynı sabitler.
+- **Değişim karesi (09.12 eki):** camgöbeğinin sağında üçüncü bir 4×4 kare. Çantada bir şey değişince
+  (`BAG_UPDATE_DELAYED`, yoksa `BAG_UPDATE`; `ITEM_LOCK_CHANGED`; mini'ye dönüş) rengi sıradaki
+  renge geçer (macenta ve camgöbeği dışında 8 renklik sabit liste). Deck rengi çözmez, yalnız
+  değişip değişmediğine bakar. Amaç: Deck ızgarayı yalnız çanta değişince yakalar.
 
 ### Ayarlar paneli
 
@@ -154,10 +158,13 @@ Yeni eklenti, `WoW_Forever_Addonlarim` deposunda Yolbul'un yanında. Adı benim 
 ### Yakalama döngüsü
 
 - `inv_on` açıkken, kart bağlıyken ve kart `invv` bildiriyorsa saniyede bir:
-  1. İşaret noktasının küçük bölgesi yakalanır, iki rengin toleransla eşleşip eşleşmediğine bakılır.
+  1. Yalnız işaretin 12×4 pikseli yakalanır (pywin32 `BitBlt`, yalnız o kutu; Pillow `ImageGrab`
+     küçük kutu için de bütün ekranı kopyalıyor). İki rengin toleransla eşleşip eşleşmediğine ve
+     değişim karesinin rengine bakılır.
   2. İşaret yoksa (çanta büyük / kapalı, WoW ekranda değil, tam ekran yakalama siyah) hiçbir şey
      gönderilmez.
-  3. İşaret varsa `inv_rect` yakalanır, 800×440'a sığacak şekilde ölçeklenir (LANCZOS), önceki
+  3. İşaret varsa ve değişim karesinin rengi değiştiyse, işaret yeniden göründüyse ya da son
+     yakalamadan bu yana 60 sn geçtiyse (güvenlik) `inv_rect` yakalanır, 800×440'a sığacak şekilde ölçeklenir (LANCZOS), önceki
      gönderilenle karşılaştırılır (küçültülmüş görüntü farkı). Değiştiyse JPEG (baseline, kapak
      ayarlarına benzer) yapılıp gönderilir.
 - Değişiklik ölçütü küçük titreşimleri (Baganator'ün "yeni eşya parlaması", fare üstündeki vurgu)
