@@ -224,6 +224,7 @@
           <span class="small" id="inv-empty">Henüz görüntü yok</span>
         </div>
         <div style="display: flex; align-items: center; gap: 10px; min-height: 40px; margin-top: 6px"><span class="dot" id="inv-dot"></span><span id="inv-age" class="small">–</span></div>
+        <p class="small" id="inv-card" style="margin: 0"></p>
         <div class="opt" style="border-top: 1px solid rgba(255,255,255,0.07); margin-top: 8px"><label for="s-inv">Çantayı izle</label><input type="checkbox" id="s-inv"></div>
       </div>
       <div class="card" style="flex: 1 1 520px; max-width: 760px">
@@ -710,6 +711,8 @@
       $('#inv-img').hidden = false; $('#inv-empty').hidden = true;
     }
     $('#inv-age').textContent = invAge(st.seen);
+    $('#inv-card').textContent = { ok: 'Kartta: ENVANTER sayfası (üstteki seçiciden ya da sola kaydırarak).',
+      old: 'Kartta görmek için kart yazılımını güncelle (Ayarlar › Kart).', none: 'Kart bağlı değil.' }[st.card] || '';
     $('#inv-dot').className = 'dot' + (S.settings.inv_on && st.seen === 0 ? ' ok' : (S.settings.inv_on && st.seen !== null ? ' warn' : ''));
   }
   $('#s-inv').addEventListener('change', () => {

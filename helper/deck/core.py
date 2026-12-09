@@ -52,9 +52,10 @@ class Core:
         self.feed = Feed(self.device, log=log)
         threading.Thread(target=self._feed_loop, name="feed", daemon=True).start()
         # Envanter (E2): the WoW bag, shown on the Deck page; Windows only (screen copy).
-        self.inv = None
+        self.inv = self.inv_sender = None
         if not config.IS_MAC:
             self.inv = inventory.Watcher(inventory.win_grab, settings=lambda: dict(self.config.settings))
+            self.inv_sender = inventory.Sender(self.inv)  # E3: to the card, from _pump
             threading.Thread(target=self._inv_loop, name="inventory", daemon=True).start()
 
     def _inv_loop(self):
@@ -270,6 +271,8 @@ class Core:
                     continue
                 self._cover_sent = None
                 self.queue.reset()
+                if self.inv_sender:
+                    self.inv_sender.reset()
             c = self._cover
             if c and c[4] != self._cover_sent and c[1] == self.now.get("id") and not self.now.get("none"):
                 if dev.send_cover(c[0], c[1], c[2], c[3], abort=lambda: self._cover is not c):
@@ -277,6 +280,12 @@ class Core:
                 elif self._cover is c:
                     time.sleep(2)
             self.queue.pump(dev)  # a little each round: the cover and heartbeats go first
+            if self.inv_sender:  # the bag last: it stops when a cover comes
+                self.inv_sender.pump(dev, cover_waiting=self._cover_waiting)
+
+    def _cover_waiting(self):
+        c = self._cover
+        return bool(c and c[4] != self._cover_sent and c[1] == self.now.get("id") and not self.now.get("none"))
 
     # ------------------------------------------------------------------ editor
     def preview_layout(self, slots):

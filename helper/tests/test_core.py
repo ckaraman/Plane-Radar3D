@@ -61,11 +61,11 @@ class FakeCard:
         if tag == "HELLO":
             self.say('PR:HELLO ' + json.dumps({"fw": self.fw, "usb": self.usb, "hostv": 2, "w": 800, "h": 480,
                                                "deckicon": 72, "deckv": 2, "deckkw": 110, "deckkh": 120,
-                                               "queuev": 1, "qthumb": 40}))
-        elif tag in ("COVERBEGIN", "DECKBEGIN", "MAPBEGIN"):
+                                               "queuev": 1, "qthumb": 40, "invv": 1}))
+        elif tag in ("COVERBEGIN", "DECKBEGIN", "MAPBEGIN", "INVBEGIN"):
             self._stage, self._meta, self._next = b"", json.loads(rest), 1
             self.say("PR:%sACK {\"seq\":0}" % tag[:-5])
-        elif tag in ("COVER", "DECK", "MAP"):
+        elif tag in ("COVER", "DECK", "MAP", "INV"):
             seq, data = rest.split(" ", 1)
             seq = int(seq)
             ack = tag + "ACK"
@@ -83,9 +83,9 @@ class FakeCard:
                 self._stage += base64.b64decode(data)
                 self._next += 1
                 self.say("PR:%s {\"seq\":%d}" % (ack, seq))
-        elif tag in ("COVEREND", "DECKEND", "MAPEND"):
+        elif tag in ("COVEREND", "DECKEND", "MAPEND", "INVEND"):
             ok = len(self._stage) == self._meta["len"] and zlib.crc32(self._stage) & 0xFFFFFFFF == self._meta["crc"]
-            setattr(self, tag[:-3].lower(), self._stage)  # cover / deck / map
+            setattr(self, tag[:-3].lower(), self._stage)  # cover / deck / map / inv
             self.say("PR:OK {}" if ok else 'PR:ERR {"msg":"bad"}')
         elif tag == "OTABEGIN":  # services/serial_ota.cpp: one chunk at a time
             self._stage, self._meta, self._next = b"", json.loads(rest), 1
@@ -225,6 +225,16 @@ def test_all():
     assert wait(lambda: events[-1] == ("PERF", {"fps": 4}))
     assert any(l.startswith("cover %d B " % len(jpeg)) for l in perf_lines), perf_lines
     assert '"w": 480' in next(l for l in card.lines if l.startswith("PR:COVERBEGIN"))
+
+    # Envanter (E3): the bag picture in chunks like the cover, and the "seen" line.
+    bag = bytes(range(255, -1, -1)) * 30
+    card.drop_once = True
+    assert d.status()["invv"] == 1
+    assert d.send_inv(bag, 800, 424)
+    assert card.inv == bag
+    assert '"h": 424' in next(l for l in card.lines if l.startswith("PR:INVBEGIN"))
+    assert d.send_inv_state(12)
+    assert wait(lambda: 'PR:INVSTATE {"seen":12}' in card.lines)
 
     # Queue rows and a row picture.
     rows = [{"x": 4, "t": "Gece Yolu", "a": "Deniz Ay", "d": "3:58"}, {"x": 5, "t": "Kıyı", "a": "Mavi", "d": "4:12"}]

@@ -241,7 +241,9 @@ class Api:
             return {"seen": None, "frame_id": 0}
         import base64
         st = self._core.inv.state()
-        out = {"seen": st["seen"], "frame_id": st["frame_id"]}
+        dev = self._core.device.status()
+        card = "ok" if dev["connected"] and dev.get("invv") else "old" if dev["connected"] else "none"
+        out = {"seen": st["seen"], "frame_id": st["frame_id"], "card": card}
         if st["jpeg"] and st["frame_id"] != known:
             out["img"] = base64.b64encode(st["jpeg"]).decode("ascii")
         return out

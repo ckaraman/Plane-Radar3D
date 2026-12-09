@@ -157,6 +157,7 @@ void sendHello() {
   doc["queuev"] = 1;                           // queue panel (PR:QBEGIN ...)
   doc["qkeep"] = 1;  // QITEM "p": a new list keeps the row pictures the card has (0.44.0+)
   doc["qthumb"] = services::host::queueThumbPx();  // its small covers, px
+  doc["invv"] = 1;   // Envanter page: PR:INVBEGIN / INV / INVEND / INVSTATE (5in-0.53.0+)
   doc["hostv"] = 2;  // Windows helper protocol (services/host_link.h): 2 = windowed cover, "pm"
 #endif
 #if defined(WITH_WIFI)
@@ -631,6 +632,14 @@ void handleLine(char* line) {
     services::host::handleCoverChunk(args);
   } else if (strcmp(command, "COVEREND") == 0) {
     services::host::handleCoverEnd();
+  } else if (strcmp(command, "INVBEGIN") == 0) {  // Envanter: the WoW bag, chunks like the cover
+    services::host::handleInvBegin(args);
+  } else if (strcmp(command, "INV") == 0) {
+    services::host::handleInvChunk(args);
+  } else if (strcmp(command, "INVEND") == 0) {
+    services::host::handleInvEnd();
+  } else if (strcmp(command, "INVSTATE") == 0) {
+    services::host::handleInvState(args);
   } else if (strcmp(command, "QBEGIN") == 0) {  // YouTube Music queue (one acked line each)
     services::host::handleQueueBegin(args);
   } else if (strcmp(command, "QITEM") == 0) {

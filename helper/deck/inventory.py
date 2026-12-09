@@ -6,7 +6,8 @@ Once a second the Watcher copies only those 12x4 pixels; it grabs the item grid 
 the user picked) only when the sig colour changed, the marker came back, or a minute passed.
 Every new picture is fitted to the card's 800x424 area as a baseline JPEG.
 
-E2 shows the picture on the Deck's own page; sending it to the card is E3."""
+The Deck's Envanter page shows it (E2); the Sender takes it to the card (E3), after the
+album cover, when the card says "invv"."""
 
 import contextlib
 import io
@@ -198,6 +199,38 @@ class Watcher:
                 seen = 0 if self.visible else int(self.clock() - self.seen_at)
             return {"seen": seen, "frame_id": self.frame_id, "jpeg": self.frame,
                     "w": self.size[0], "h": self.size[1]}
+
+
+class Sender:
+    """New pictures and the "seen" state to the card (E3). pump() runs in the Deck's
+    transfer loop; it sends a picture only while no album cover waits, and stops when one
+    comes."""
+    STATE_EVERY = 30.0  # s: the card counts on its own between INVSTATE lines
+
+    def __init__(self, watcher, clock=time.monotonic):
+        self.watcher = watcher
+        self.clock = clock
+        self.reset()
+
+    def reset(self):
+        """The card (re)connected: it gets the last picture and state again."""
+        self.sent_id = None
+        self.state_seen = None
+        self.state_at = float("-inf")
+
+    def pump(self, dev, cover_waiting=lambda: False):
+        if not (dev.hello or {}).get("invv"):
+            return
+        st = self.watcher.state()
+        seen, now = st["seen"], self.clock()
+        if seen is not None:
+            changed = self.state_seen is None or (seen == 0) != (self.state_seen == 0)
+            if (changed or now - self.state_at >= self.STATE_EVERY) and dev.send_inv_state(seen):
+                self.state_seen, self.state_at = seen, now
+        if not st["jpeg"] or st["frame_id"] == self.sent_id or cover_waiting():
+            return
+        if dev.send_inv(st["jpeg"], st["w"], st["h"], abort=cover_waiting):
+            self.sent_id = st["frame_id"]
 
 
 # ------------------------------------------------------------------ Windows screen

@@ -44,9 +44,12 @@ constexpr float Df(float v) { return v * kW / 800.0f; }
 
 // Shared top bar: RADAR pill on the right, page dots in the middle.
 constexpr int kRadarW = D(112), kRadarH = D(34), kRadarX = D(780) - kRadarW, kRadarY = D(15);
-// Page switch at the top: two halves, MÜZİK | TUŞLAR, tapped to change the page.
-constexpr int kTabW = D(176), kTabH = D(34), kTabX = (kW - kTabW) / 2, kTabY = D(15);
+// Page switch at the top: three parts, MÜZİK | TUŞLAR | ENVANTER, tapped to change the page.
+constexpr int kTabW = D(264), kTabH = D(34), kTabX = (kW - kTabW) / 2, kTabY = D(15);
 constexpr int kTopCy = kTabY + kTabH / 2;  // middle line of the top bar
+static_assert(kTabX + kTabW + D(10) < kRadarX, "page switch clear of RADAR");
+// Envanter page: the WoW bag picture below the top bar (the helper fits it to 800 x 424).
+constexpr int kInvY = D(56), kInvH = kH - kInvY;
 
 // Keys page: 4 x 3 keys on the left, the volume knob on the right.
 constexpr int kCols = 4, kRows = 3;
@@ -105,7 +108,7 @@ constexpr Rgb kMutedRed{245, 120, 120};
 uint16_t col565(Rgb c) { return tft.color565(c.r, c.g, c.b); }
 
 // ------------------------------------------------------------------ state
-enum class Page { Music, Keys };
+enum class Page { Music, Keys, Inventory };
 Page s_page = Page::Keys;
 
 LGFX_Sprite s_canvas(&tft);      // only for an upside-down screen
@@ -118,6 +121,10 @@ bool s_keys_dirty = true, s_music_dirty = true;
 uint32_t s_keys_gen = 0, s_cover_gen = 0, s_now_gen = 0;
 uint32_t s_cover_for_id = 0;  // track the music base was built for
 bool s_music_card = false;    // the music base has the next card's glass (stage 10d-1)
+// Envanter: its base is the music base, borrowed; built for this bag picture generation.
+bool s_inv_dirty = true;
+uint32_t s_inv_gen = 0;
+char s_inv_label[24] = "";    // "canlı" / "N sn önce" / "N dk önce" as last drawn
 
 struct RingPx {
   uint16_t x, y;  // canvas position
@@ -402,22 +409,27 @@ void radarPill(const paint::Canvas& c) {
   text::drawMid(c, text::Ui13b, "RADAR", kRadarX + D(38), kTopCy, kWhite, 255, text::Align::Left, 1);
 }
 
-/** 0 = not on the page switch, 1 = its music half, 2 = its keys half. */
+/** 0 = not on the page switch, else its part: 1 music, 2 keys, 3 inventory. */
 int tabAt(int x, int y) {
   if (y < 0 || y >= kTabY + kTabH + D(14) || x < kTabX - D(10) || x >= kTabX + kTabW + D(10)) return 0;
-  return x < kTabX + kTabW / 2 ? 1 : 2;
+  return std::min(3, std::max(1, 1 + (x - kTabX) * 3 / kTabW));
 }
 
-void pageTabs(const paint::Canvas& c, bool music_active) {
-  const int half = kTabW / 2, pad = D(3);
+Page tabPage(int t) { return t == 1 ? Page::Music : t == 3 ? Page::Inventory : Page::Keys; }
+
+/** active: 1 music, 2 keys, 3 inventory (as tabAt). */
+void pageTabs(const paint::Canvas& c, int active) {
+  const int third = kTabW / 3, pad = D(3);
   paint::roundRect(c, kTabX, kTabY, kTabW, kTabH, kTabH / 2, kWhite, 20, kWhite, 36);
-  const int ax = music_active ? kTabX + pad : kTabX + half;
-  paint::roundRect(c, ax, kTabY + pad, half - pad, kTabH - 2 * pad, (kTabH - 2 * pad) / 2, kWhite, 255);
+  const int ax = kTabX + (active - 1) * third + (active == 1 ? pad : 0);
+  const int aw = third - (active == 2 ? 0 : pad);
+  paint::roundRect(c, ax, kTabY + pad, aw, kTabH - 2 * pad, (kTabH - 2 * pad) / 2, kWhite, 255);
   const Rgb ink{21, 24, 58};
-  text::drawMid(c, text::Ui13b, "MÜZİK", kTabX + half / 2 + pad / 2, kTopCy, music_active ? ink : kTextSoft, 255,
-                text::Align::Center, 1);
-  text::drawMid(c, text::Ui13b, "TUŞLAR", kTabX + half + half / 2 - pad / 2, kTopCy, music_active ? kTextSoft : ink,
-                255, text::Align::Center, 1);
+  const char* names[3] = {"MÜZİK", "TUŞLAR", "ENVANTER"};
+  for (int i = 0; i < 3; ++i) {
+    text::drawMid(c, text::Ui13b, names[i], kTabX + i * third + third / 2, kTopCy, active == i + 1 ? ink : kTextSoft,
+                  255, text::Align::Center, 1);
+  }
 }
 
 template <typename Gfx>
@@ -665,7 +677,7 @@ void buildKeysBase() {
     text::drawMid(c, text::Ui13, "Kurulum modu: tuşlar kapalı", kW - D(20), kH - D(16), {245, 190, 120}, 255,
                   text::Align::Right);
   }
-  pageTabs(c, false);
+  pageTabs(c, 2);
   radarPill(c);
   for (int i = 0; i < store::kSlots; ++i) {
     const Box& b = keyBox(i);
@@ -727,6 +739,7 @@ struct CoverJob {
   uint32_t gen, id;    // the cover generation and track it was built for
   uint32_t dec_us, total_us;
   bool card;           // music page: with the next card's glass
+  bool inv;            // the Envanter page (jpg is the bag picture; it borrows the music base)
 };
 CoverJob s_job{};
 std::atomic<Job> s_job_state{Job::Idle};
@@ -770,7 +783,7 @@ void buildMusicBase(CoverJob& j) {
   }
   if (!have_cover) paint::backgroundFast(c, shades, 2);
   // The top bar never changes on this page: part of the base (stage 10c-3).
-  pageTabs(c, true);
+  pageTabs(c, 1);
   radarPill(c);
   if (j.card) nextCardGlass(c);  // 10d-1: ~13 ms a frame less
 }
@@ -1060,14 +1073,42 @@ void buildQueueBase(LGFX_Sprite& s, CoverJob& j) {
   }
   paint::roundRect(c, kQPanelX, kQPanelY, kQPanelW, kQPanelH, D(18), kWhite, 16, kWhite, 34);
   paint::roundRect(c, kQPanelX + D(1), kQPanelY + kQHeadH, kQPanelW - D(2), 1, 0, kWhite, 20);
-  pageTabs(c, true);
+  pageTabs(c, 1);
   radarPill(c);
+}
+
+/** Envanter page: background, top bar and the bag picture, straight at 16 bits (no fades). */
+void buildInvBase(CoverJob& j) {
+  auto& s = s_music_base;
+  const auto c = cv(s);
+  paint::backgroundFast(c);
+  pageTabs(c, 3);
+  radarPill(c);
+  bool shown = false;
+  if (j.jpg != nullptr) {
+    const int w = j.cw > 0 && j.cw <= kW ? j.cw : kW, h = j.ch > 0 && j.ch <= kInvH ? j.ch : kInvH;
+    s.fillRect(0, kInvY, kW, kInvH, TFT_BLACK);
+    const uint32_t t0 = micros();
+    shown = s.drawJpg(j.jpg, j.len, (kW - w) / 2, kInvY + (kInvH - h) / 2, w, h);
+    j.dec_us = micros() - t0;
+  }
+  if (!shown) {
+    paint::backgroundFast(c);
+    pageTabs(c, 3);
+    radarPill(c);
+    const int cy = kInvY + kInvH / 2;
+    text::drawMid(c, text::Ui16, "Bilgisayardaki programda", kW / 2, cy - D(14), kTextSub, 255, text::Align::Center);
+    text::drawMid(c, text::Ui16, "Envanter sayfasından bölge seçin", kW / 2, cy + D(14), kTextSub, 255,
+                  text::Align::Center);
+  }
 }
 
 void runJob(CoverJob& j) {
   const uint32_t t0 = micros();
   j.dec_us = 0;
-  if (j.queue) {
+  if (j.inv) {
+    buildInvBase(j);
+  } else if (j.queue) {
     buildQueueBase(s_music_base, j);
   } else {
     buildMusicBase(j);
@@ -1086,11 +1127,17 @@ void coverTask(void*) {
 /** Back on core 1: what the page was built for, and the timings. */
 void finishJob() {
   const CoverJob& j = s_job;
-  if (j.jpg != nullptr) host::holdCover(false);
+  if (j.jpg != nullptr) (j.inv ? host::holdInv : host::holdCover)(false);
   services::perf::decode(j.dec_us);
   services::perf::jpeg(false, j.total_us);  // the cover decoded and faded in
   ++s_base_serial;
-  if (j.queue) {
+  if (j.inv) {
+    s_inv_gen = j.gen;
+    s_inv_dirty = false;
+    s_music_dirty = true;  // the music base was borrowed
+    s_qbase_dirty = true;
+  } else if (j.queue) {
+    s_inv_dirty = true;
     ++s_qbase_builds;
     s_qbase_cover_gen = j.gen;
     s_qbase_id = j.id;
@@ -1102,8 +1149,45 @@ void finishJob() {
     s_music_card = j.card;
     s_music_dirty = false;
     s_qbase_dirty = true;  // the open queue is drawn on this screen too
+    s_inv_dirty = true;
   }
   s_job_state.store(Job::Idle);
+}
+
+/** The Envanter page base for the bag picture there is now (core 0, as the cover). */
+void startInvJob() {
+  size_t len = 0;
+  int w = 0, h = 0;
+  const uint8_t* jpg = host::inv(&len, &w, &h);
+  s_job = CoverJob{};
+  s_job.inv = true;
+  s_job.jpg = len > 0 ? jpg : nullptr;
+  s_job.len = len;
+  s_job.cw = w;
+  s_job.ch = h;
+  s_job.gen = host::invGeneration();
+  if (s_job.jpg != nullptr) host::holdInv(true);
+  s_job_state.store(Job::Running);
+  if (s_job_task != nullptr) {
+    xTaskNotifyGive(s_job_task);
+    return;
+  }
+  runJob(s_job);
+  finishJob();
+}
+
+/** How long ago the helper saw the bag: "canlı", "N sn önce", "N dk önce"; "" unknown. */
+void invLabel(char* out, size_t cap) {
+  const long s = host::invSeen();
+  if (s < 0) {
+    out[0] = '\0';
+  } else if (s <= 3) {
+    snprintf(out, cap, "canlı");
+  } else if (s < 60) {
+    snprintf(out, cap, "%ld sn önce", s);
+  } else {
+    snprintf(out, cap, "%ld dk önce", s / 60);
+  }
 }
 
 /** A page base for what plays now: on core 0, or here when its task could not start. */
@@ -1310,9 +1394,9 @@ static_assert(kKnobY + kKnobD + kKnobM <= kKTransY, "knob and transport parts ap
 template <typename Gfx>
 void composeInto(Gfx& g, const paint::Canvas& c, FbState* fb) {
   const bool queue = s_page == Page::Music && s_queue_open && host::queueValid();
-  const int view = s_page == Page::Keys ? 0 : queue ? 1 : host::now().valid ? 2 : 3;
+  const int view = s_page == Page::Keys ? 0 : s_page == Page::Inventory ? 4 : queue ? 1 : host::now().valid ? 2 : 3;
   LGFX_Sprite& bs = view == 0 ? s_keys_base : s_music_base;
-  const uint32_t base = s_base_serial * 4 + view + 1;
+  const uint32_t base = s_base_serial * 8 + view + 1;
   Frame f{c, cv(bs), fb, fb == nullptr || fb->base != base};
   if (f.full) {
     memcpy(c.px, bs.getBuffer(), kW * kH * 2);
@@ -1348,6 +1432,14 @@ void composeInto(Gfx& g, const paint::Canvas& c, FbState* fb) {
     s_shown_level = pct;
     s_shown_muted = muted;
     s_shown_mic = mic;
+  } else if (view == 4) {
+    // How fresh the bag is, left of the page switch.
+    char label[24];
+    invLabel(label, sizeof(label));
+    if (part(f, 1, mixStr(kSeed, label), D(12), kTabY, kTabX - D(24), kTabH)) {
+      text::drawMid(c, text::Ui13, label, D(20), kTopCy, kTextMuted);
+    }
+    snprintf(s_inv_label, sizeof(s_inv_label), "%s", label);
   } else if (queue) {
     drawQueueFront(g, f);
   } else {
@@ -1378,6 +1470,11 @@ void present() {
     }
   } else if (building) {
     return;  // the music base is being written: the last frame stays
+  } else if (s_page == Page::Inventory) {
+    if (s_inv_dirty || s_inv_gen != host::invGeneration()) {
+      startInvJob();
+      if (s_job_state.load() != Job::Idle) return;
+    }
   } else if (s_queue_open && host::queueValid()) {
     if (s_qbase_dirty || s_qbase_cover_gen != host::coverGeneration() || s_qbase_id != host::now().id) {
       startJob(true);
@@ -1461,7 +1558,7 @@ float angleAt(int x, int y) {
 
 }  // namespace
 
-const char* pageName() { return s_page == Page::Music ? "music" : "keys"; }
+const char* pageName() { return s_page == Page::Music ? "music" : s_page == Page::Inventory ? "inv" : "keys"; }
 
 bool musicShown() { return s_page == Page::Music; }
 
@@ -1562,6 +1659,11 @@ bool tick() {
     if (n.valid && host::positionNow() != s_shown_pos) s_dirty = true;
   }
   if (store::generation() != s_keys_gen && s_page == Page::Keys) s_dirty = true;
+  if (s_page == Page::Inventory) {
+    char label[24];
+    invLabel(label, sizeof(label));
+    if (s_inv_gen != host::invGeneration() || strcmp(label, s_inv_label) != 0) s_dirty = true;
+  }
   if (levelPercent() != s_shown_level || mutedNow() != s_shown_muted || host::micState() != s_shown_mic) s_dirty = true;
   if (s_dirty) present();
   return true;
@@ -1620,6 +1722,8 @@ Touch touch(int fingers, int x, int y) {
         } else {
           s_target = Target::None;
         }
+      } else if (s_page == Page::Inventory) {
+        s_target = Target::None;  // only the page switch, RADAR and a sideways slide
       } else if (host::now().valid && s_queue_open && host::queueValid()) {
         if (seekStart(x, y, kQCoverX, kQLeftW, kQBarY)) {
           s_target = Target::SeekBar;
@@ -1756,7 +1860,7 @@ Touch touch(int fingers, int x, int y) {
   s_target = Target::None;
   {
     // Finger moved away sideways (also a flick too quick to be seen while moving):
-    // left = keys, right = music.
+    // right = the page on the left, left = the page on the right.
     const int dx = x - s_down_x, dy = y - s_down_y;
     const bool flick = abs(dx) >= D(24) && 2 * abs(dx) > 3 * abs(dy);
     if (t == Target::Swipe ||
@@ -1768,10 +1872,11 @@ Touch touch(int fingers, int x, int y) {
         presentSoon();
         return Touch::None;
       }
+      // Pages in a row, Müzik | Tuşlar | Envanter: a slide to the right shows the one on the left.
       if (dx >= D(24)) {
-        setPage(Page::Music);
+        setPage(s_page == Page::Inventory ? Page::Keys : Page::Music);
       } else if (dx <= -D(24)) {
-        setPage(Page::Keys);
+        setPage(s_page == Page::Music ? Page::Keys : Page::Inventory);
       } else {
         presentSoon();
       }
@@ -1786,7 +1891,7 @@ Touch touch(int fingers, int x, int y) {
     case Target::Tab:
       if (s_max_move < D(24)) {
         if (tabAt(s_down_x, s_down_y) != 1) openQueue(false);
-        setPage(tabAt(s_down_x, s_down_y) == 1 ? Page::Music : Page::Keys);
+        setPage(tabPage(tabAt(s_down_x, s_down_y)));
       }
       return Touch::None;
     case Target::QOpen:

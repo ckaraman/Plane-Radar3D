@@ -264,6 +264,154 @@ void handleCoverEnd() {
   reply("OK", "{\"cover\":true}");
 }
 
+// ------------------------------------------------------------------ inventory (Envanter)
+// The WoW bag from the helper (Heybe add-on, docs/superpowers/specs/2026-12-09-envanter-design.md):
+// a baseline JPEG for the 800 x 424 area, in chunks like the cover, kept apart from it.
+namespace {
+
+constexpr size_t kMaxInv = 160 * 1024;
+// INVSTATE comes on a change and every 30 s at most: "seen now" holds that long.
+constexpr unsigned long kInvLiveMs = 35000;
+
+uint8_t* s_inv = nullptr;
+size_t s_inv_len = 0;
+int s_inv_w = 0, s_inv_h = 0;
+uint32_t s_inv_gen = 0;
+bool s_inv_held = false;
+uint8_t* s_inv_old = nullptr;
+
+uint8_t* s_istage = nullptr;
+size_t s_istage_len = 0, s_istage_got = 0;
+uint32_t s_istage_crc = 0;
+long s_istage_next = 1;
+int s_istage_w = 0, s_istage_h = 0;
+
+bool s_inv_known = false;
+long s_inv_seen = 0;
+unsigned long s_inv_seen_ms = 0;
+
+void dropInvStage() {
+  if (s_istage != nullptr) heap_caps_free(s_istage);
+  s_istage = nullptr;
+  s_istage_len = s_istage_got = 0;
+}
+
+}  // namespace
+
+const uint8_t* inv(size_t* len, int* w, int* h) {
+  if (len) *len = s_inv_len;
+  if (w) *w = s_inv_w;
+  if (h) *h = s_inv_h;
+  return s_inv;
+}
+uint32_t invGeneration() { return s_inv_gen; }
+void holdInv(bool hold) {
+  s_inv_held = hold;
+  if (!hold && s_inv_old != nullptr) {
+    heap_caps_free(s_inv_old);
+    s_inv_old = nullptr;
+  }
+}
+
+long invSeen() {
+  if (!s_inv_known) return -1;
+  const unsigned long ago = millis() - s_inv_seen_ms;
+  if (s_inv_seen == 0 && ago < kInvLiveMs) return 0;
+  return s_inv_seen + static_cast<long>(ago / 1000);
+}
+
+void handleInvState(const char* json) {
+  seen();
+  JsonDocument doc;
+  if (deserializeJson(doc, json) != DeserializationError::Ok || !doc["seen"].is<long>()) return;
+  s_inv_seen = std::max(0L, doc["seen"].as<long>());
+  s_inv_seen_ms = millis();
+  s_inv_known = true;
+}
+
+void handleInvBegin(const char* json) {
+  seen();
+  JsonDocument doc;
+  dropInvStage();
+  if (deserializeJson(doc, json) != DeserializationError::Ok || !doc["len"].is<uint32_t>()) {
+    reply("ERR", "{\"msg\":\"bad_json\"}");
+    return;
+  }
+  const size_t len = doc["len"].as<uint32_t>();
+  if (len == 0 || len > kMaxInv) {
+    reply("ERR", "{\"msg\":\"inv_too_big\"}");
+    return;
+  }
+  s_istage = static_cast<uint8_t*>(heap_caps_malloc(len, MALLOC_CAP_SPIRAM));
+  if (s_istage == nullptr) {
+    reply("ERR", "{\"msg\":\"inv_no_memory\"}");
+    return;
+  }
+  s_istage_len = len;
+  s_istage_crc = doc["crc"] | 0u;
+  s_istage_next = 1;
+  s_istage_w = doc["w"] | 0;
+  s_istage_h = doc["h"] | 0;
+  reply("INVACK", "{\"seq\":0}");
+}
+
+void handleInvChunk(char* args) {
+  seen();
+  char* data = strchr(args, ' ');
+  if (data == nullptr || s_istage == nullptr) {
+    reply("ERR", "{\"msg\":\"bad_inv_chunk\"}");
+    return;
+  }
+  *data++ = ' ';
+  const long seq = atol(args);
+  char body[32];
+  if (seq < s_istage_next) {
+    snprintf(body, sizeof(body), "{\"seq\":%ld}", seq);
+    reply("INVACK", body);
+    return;
+  }
+  if (seq > s_istage_next) {
+    snprintf(body, sizeof(body), "{\"need\":%ld}", s_istage_next);
+    reply("INVNAK", body);
+    return;
+  }
+  uint8_t bytes[480];
+  const int n = b64Decode(data, bytes, sizeof(bytes));
+  if (n <= 0 || s_istage_got + n > s_istage_len) {
+    snprintf(body, sizeof(body), "{\"need\":%ld}", s_istage_next);
+    reply("INVNAK", body);
+    return;
+  }
+  memcpy(s_istage + s_istage_got, bytes, n);
+  s_istage_got += n;
+  ++s_istage_next;
+  snprintf(body, sizeof(body), "{\"seq\":%ld}", seq);
+  reply("INVACK", body);
+}
+
+void handleInvEnd() {
+  seen();
+  if (s_istage == nullptr || s_istage_got != s_istage_len ||
+      (s_istage_crc != 0 && services::map::crc32(s_istage, s_istage_len) != s_istage_crc)) {
+    dropInvStage();
+    reply("ERR", "{\"msg\":\"bad_inv\"}");
+    return;
+  }
+  if (s_inv_held && s_inv_old == nullptr) {
+    s_inv_old = s_inv;  // the page build on core 0 still reads it
+  } else if (s_inv != nullptr) {
+    heap_caps_free(s_inv);
+  }
+  s_inv = s_istage;
+  s_inv_len = s_istage_len;
+  s_inv_w = s_istage_w;
+  s_inv_h = s_istage_h;
+  s_istage = nullptr;
+  s_istage_len = s_istage_got = 0;
+  ++s_inv_gen;
+  reply("OK", "{\"inv\":true}");
+}
+
 // ------------------------------------------------------------------ queue
 namespace {
 

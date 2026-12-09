@@ -63,7 +63,7 @@ class Device:
             "fw": h.get("fw"), "usb": h.get("usb"), "hostv": h.get("hostv"),
             "w": h.get("w", 800), "h": h.get("h", 480), "deckicon": h.get("deckicon", 72),
             "deckv": h.get("deckv", 1), "deckkw": h.get("deckkw"), "deckkh": h.get("deckkh"),
-            "deckarea": h.get("deckarea"),
+            "deckarea": h.get("deckarea"), "invv": h.get("invv", 0),
             "busy": self.busy,
         }
 
@@ -384,6 +384,24 @@ class Device:
         ok = bool(self.connected and self.request("PR:QCLEAR", ["QACK", "ERR"], 3))
         self.perf("queue clear %s" % ("ok" if ok else "failed"))
         return ok
+
+    def send_inv(self, jpeg, w, h, abort=lambda: False):
+        """Envanter: the WoW bag picture (5in-0.53.0+, HELLO "invv"), chunks as the cover."""
+        if not self.connected or self.busy:
+            return False
+        try:
+            t0 = time.time()
+            self._transfer("INV", jpeg, 180, 1, {"w": w, "h": h}, abort=lambda: abort() or self.busy)
+            self.perf("inv %d B %.2f s" % (len(jpeg), time.time() - t0))
+            return True
+        except RuntimeError as e:
+            if str(e) != "aborted":
+                self.log("inventory: %s" % e)
+            return False
+
+    def send_inv_state(self, seen):
+        """Seconds since the bag was last seen in game (0 = now)."""
+        return bool(self.connected and not self.busy and self.send_json("INVSTATE", {"seen": int(seen)}))
 
     def send_thumb(self, jpeg, k, gen, abort=lambda: False):
         """A small cover for row k of queue gen (like the album cover, one chunk at a time)."""

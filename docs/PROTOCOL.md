@@ -84,13 +84,24 @@ Bugün bu verileri kurulum sayfası (tarayıcı) hazırlıyor; 2. sistemde PC pr
 
 `PERF` (kart → PC, 5in-0.42.0+, 5 sn'de bir; `src/deck/services/perf.h`): ölçüm raporu,
 değerler o 5 sn'ye ait. `scr` açık ekran (`radar`, `clock`, `weather`, `water`, `deck`),
-`page` deck sayfası (`music`, `keys`; deck dışında `""`), `fps` çizilen kare/sn, `turn_max`
+`page` deck sayfası (`music`, `keys`, 5in-0.53.0+ `inv`; deck dışında `""`), `fps` çizilen kare/sn, `turn_max`
 en uzun döngü turu (ms), `turns` tur sayısı, `lines` işlenen kablo satırı, `cover_n`/`cover_ms`
 müzik ya da sıra sayfasının kapakla yeniden kurulması (JPEG açma + kenar geçişi), `thumb_n`/
 `thumb_ms` küçük kapak açma, `rx_ms` büyük kapak gelirken geçen gerçek süre (son parçadan sonraki 1,5 sn dahil; kesin
 aktarım süresi programın `perf.log`'daki `cover … s` satırında), `heap` boş RAM, `psram` boş PSRAM (5in-0.43.0+).
 Program (1.10.0+) hepsini `perf.log`'a, penceresinin günlüğüne yalnızca ilkini, ekran
 değişimini ve 200 ms'yi aşan turu yazar; eski program yok sayar.
+
+Envanter (5in-0.53.0+, `HELLO` `"invv":1`; program 1.15.0+): WoW'daki çanta görüntüsü
+(Heybe eklentisi, `docs/superpowers/specs/2026-12-09-envanter-design.md`).
+
+| Yön | Satır | Anlamı |
+|---|---|---|
+| PC → kart | `PR:INVBEGIN {"len","crc","w","h"}`, `PR:INV <n> <b64>`, `PR:INVEND` | Baseline JPEG, en çok 160 KB, 800×424 alana; kapak gibi parça parça (`INVACK` / `INVNAK`, sonunda `OK {"inv":true}`). Klavye modunda da kabul edilir. |
+| PC → kart | `PR:INVSTATE {"seen":s}` | Çanta oyunda en son kaç sn önce görüldü (0 = şimdi). Değişince ve en çok 30 sn'de bir; kart aradaki süreyi kendisi sayar, 0 en çok 35 sn "şimdi" sayılır. |
+
+Program kapak bekliyorsa envanter göndermez, aktarım sürerken kapak gelirse keser. `invv`
+demeyen karta hiçbir şey gönderilmez.
 
 Sıra listesi (5in-0.44.0+, `HELLO` `"qkeep":1`): `PR:QITEM`'de `"p":<eski satır>` olan satır,
 kartta o eski satırın küçük kapağını `PR:QEND`'de alır; program (1.11.0+) yalnız kartta olmayan

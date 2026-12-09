@@ -74,6 +74,15 @@ uint32_t coverGeneration();
  *  other core reads it); freed on release. Called from the loop only. */
 void holdCover(bool hold);
 
+/** Envanter: the WoW bag picture (baseline JPEG, w x h, at most 800 x 424), nullptr when
+ *  none yet, and a generation that moves with each new one. */
+const uint8_t* inv(size_t* len, int* w = nullptr, int* h = nullptr);
+uint32_t invGeneration();
+/** As holdCover, for the Envanter page build. */
+void holdInv(bool hold);
+/** Seconds since the helper last saw the bag in game (0 = now), -1 = not known. */
+long invSeen();
+
 /**
  * The YouTube Music queue from the helper's browser extension, from the current song on:
  *   PR:QBEGIN {"gen":7,"n":12,"src":"YouTube Music"}   then n x
@@ -116,6 +125,10 @@ void handleNow(const char* json);
 void handleCoverBegin(const char* json);
 void handleCoverChunk(char* args);
 void handleCoverEnd();
+void handleInvBegin(const char* json);
+void handleInvChunk(char* args);
+void handleInvEnd();
+void handleInvState(const char* json);
 
 // Events to the helper.
 void sendKey(int slot);

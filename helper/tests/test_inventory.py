@@ -283,3 +283,108 @@ def test_config_drops_bad_region(tmp_path):
     c = Config(str(tmp_path / "c.json"))
     c.set_settings({"inv_rect": [1, 2, "x", 4], "inv_mark": [1]})
     assert c.settings["inv_rect"] == [] and c.settings["inv_mark"] == []
+
+
+# ------------------------------------------------------------------ Sender (E3)
+
+class FakeWatcher:
+    def __init__(self):
+        self.st = {"seen": None, "frame_id": 0, "jpeg": None, "w": 800, "h": 424}
+
+    def state(self):
+        return dict(self.st)
+
+    def frame(self, n, seen=0):
+        self.st.update(frame_id=n, jpeg=b"\xff\xd8pic%d" % n, seen=seen)
+
+
+class FakeDev:
+    def __init__(self, invv=True):
+        self.hello = {"invv": 1} if invv else {}
+        self.connected = True
+        self.sent, self.states = [], []
+        self.fail = False
+
+    def send_inv(self, jpeg, w, h, abort=lambda: False):
+        if self.fail or abort():
+            return False
+        self.sent.append(jpeg)
+        return True
+
+    def send_inv_state(self, seen):
+        self.states.append(seen)
+        return True
+
+
+def sender(w, t):
+    return inv.Sender(w, clock=lambda: t[0])
+
+
+def test_sender_sends_a_new_frame_once():
+    w, d, t = FakeWatcher(), FakeDev(), [100.0]
+    s = sender(w, t)
+    s.pump(d)
+    assert d.sent == []
+    w.frame(1)
+    s.pump(d)
+    s.pump(d)
+    assert d.sent == [b"\xff\xd8pic1"]
+    w.frame(2)
+    s.pump(d)
+    assert len(d.sent) == 2
+
+
+def test_sender_needs_invv():
+    w, d, t = FakeWatcher(), FakeDev(invv=False), [100.0]
+    w.frame(1)
+    sender(w, t).pump(d)
+    assert d.sent == [] and d.states == []
+
+
+def test_sender_waits_for_the_cover():
+    w, d, t = FakeWatcher(), FakeDev(), [100.0]
+    s = sender(w, t)
+    w.frame(1)
+    s.pump(d, cover_waiting=lambda: True)
+    assert d.sent == []
+    s.pump(d, cover_waiting=lambda: False)
+    assert len(d.sent) == 1
+
+
+def test_sender_retries_after_a_failed_send():
+    w, d, t = FakeWatcher(), FakeDev(), [100.0]
+    s = sender(w, t)
+    w.frame(1)
+    d.fail = True
+    s.pump(d)
+    d.fail = False
+    s.pump(d)
+    assert len(d.sent) == 1
+
+
+def test_sender_state_on_change_and_every_30_s():
+    w, d, t = FakeWatcher(), FakeDev(), [100.0]
+    s = sender(w, t)
+    w.frame(1, seen=0)
+    s.pump(d)
+    assert d.states == [0]
+    t[0] += 10
+    s.pump(d)
+    assert d.states == [0]  # nothing new
+    w.st["seen"] = 4  # the bag went big
+    s.pump(d)
+    assert d.states == [0, 4]
+    t[0] += 31
+    w.st["seen"] = 35
+    s.pump(d)
+    assert d.states == [0, 4, 35]
+
+
+def test_sender_reset_sends_again():
+    w, d, t = FakeWatcher(), FakeDev(), [100.0]
+    s = sender(w, t)
+    w.frame(1)
+    s.pump(d)
+    s.reset()  # the card came back (it may have restarted)
+    s.pump(d)
+    assert len(d.sent) == 2 and len(d.states) == 2
