@@ -235,6 +235,8 @@ Her aşama ayrı denenir (radar projesi kuralları: küçük aşamalar, `ws5` da
 - Baganator güncellemesi pencere adlarını ya da olayları değiştirirse eklenti çalışmaz; eklenti bunu
   sessizce algılayıp kendini kapatmalı (Lua hatası yok).
 - Oyunun renk ayarları (gama, renk körlüğü filtresi) işaret rengini kaydırabilir; tolerans gerekir.
+  Ölçüldü (9 Aralık 2026, 3440×1440, oyunun varsayılan renk ayarları): iki karenin renk sapması 0.
+  Deck yine de ±40 tolerans kullanır. İşaret TOOLTIP katmanında çizilir; çantanın altında kalmaz.
 - PSRAM sınırı (bkz. Bellek).
 
 ## Uygulayıcıya kalanlar
