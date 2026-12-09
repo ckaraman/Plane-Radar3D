@@ -60,7 +60,16 @@ DEFAULT_SETTINGS = {
     "queue": True,              # the browser music queue on the card (browser extension)
     "transport_moved": False,   # done once: previous / play / next keys taken off (they sit under the knob)
     "fw_skip": "",              # card firmware version the user said "not now" to
+    "inv_on": False,            # Envanter: watch the WoW bag (Heybe add-on marker)
+    "inv_rect": [],             # Envanter: item grid, [x, y, w, h] in virtual screen pixels
+    "inv_mark": [],             # Envanter: marker top left, [x, y] in virtual screen pixels
 }
+
+
+def _clean_inv(settings):
+    from .inventory import clean_mark, clean_rect
+    settings["inv_rect"] = clean_rect(settings.get("inv_rect"))
+    settings["inv_mark"] = clean_mark(settings.get("inv_mark"))
 
 
 class Config:
@@ -87,6 +96,7 @@ class Config:
             for k, v in DEFAULT_SETTINGS.items():
                 if isinstance(st.get(k), type(v)):
                     self.settings[k] = st[k]
+            _clean_inv(self.settings)
         self._move_transport()
 
     def _move_transport(self):
@@ -138,6 +148,7 @@ class Config:
             for k, v in DEFAULT_SETTINGS.items():
                 if k != "fw_skip" and isinstance(st.get(k), type(v)):  # fw_skip: skip_firmware only
                     self.settings[k] = st[k]
+            _clean_inv(self.settings)
             self.save()
 
     def skip_firmware(self, version):
