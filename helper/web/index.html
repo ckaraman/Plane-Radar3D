@@ -133,6 +133,7 @@
   <nav aria-label="Bölümler">
     <button type="button" data-page="keys" aria-current="page"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.8"/><rect x="14" y="3" width="7" height="7" rx="1.8"/><rect x="3" y="14" width="7" height="7" rx="1.8"/><rect x="14" y="14" width="7" height="7" rx="1.8"/></svg>Tuşlar</button>
     <button type="button" data-page="music"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M9 18V6l11-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/></svg>Müzik ekranı</button>
+    <button type="button" data-page="inv" id="n-inv"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M5 9h14l-1.2 10.2a2 2 0 0 1-2 1.8H8.2a2 2 0 0 1-2-1.8z"/><path d="M9 9V7a3 3 0 0 1 6 0v2"/></svg>Envanter</button>
     <button type="button" data-page="radar"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="M12 12l6-6"/></svg>Radar</button>
     <button type="button" data-page="settings"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>Ayarlar</button>
   </nav>
@@ -210,6 +211,31 @@
           <select class="in" id="s-back" style="width: auto; min-height: 40px">
             <option value="0">Hemen</option><option value="60">1 dakika sonra</option><option value="300">5 dakika sonra</option><option value="-1">Dönme</option>
           </select></div>
+      </div>
+    </section>
+
+    <!-- Envanter (E2): the WoW bag through the Heybe add-on's marker; shown here, the card follows in E3 -->
+    <section id="page-inv" class="row" hidden>
+      <div class="card" style="flex: 1 1 520px; max-width: 760px">
+        <h2>Kartta görünecek</h2>
+        <p class="hint">Oyunda Heybe eklentisi çantayı küçük ve hep açık tutar; program o çantayı yakalar. Çanta değişince görüntü yenilenir, çanta büyükken ya da kapalıyken son görüntü kalır.</p>
+        <div class="pv" style="aspect-ratio: 800 / 424; display: grid; place-items: center; background: #000">
+          <img id="inv-img" alt="Çantanın kartta görünecek hâli" style="width: 100%; height: 100%; object-fit: contain" hidden>
+          <span class="small" id="inv-empty">Henüz görüntü yok</span>
+        </div>
+        <div style="display: flex; align-items: center; gap: 10px; min-height: 40px; margin-top: 6px"><span class="dot" id="inv-dot"></span><span id="inv-age" class="small">–</span></div>
+        <div class="opt" style="border-top: 1px solid rgba(255,255,255,0.07); margin-top: 8px"><label for="s-inv">Çantayı izle</label><input type="checkbox" id="s-inv"></div>
+      </div>
+      <div class="card" style="flex: 1 1 520px; max-width: 760px">
+        <h2>Bölge</h2>
+        <p class="hint">Oyunda mini çantayı aç, sonra “Bölgeyi seç”e bas. Ekranın görüntüsünde eşya ızgarasının üstüne fareyle bir dikdörtgen çiz ve kaydet. WoW pencereli ya da pencereli tam ekran çalışmalı.</p>
+        <div class="btns" style="margin-top: 0"><button type="button" class="btn primary" id="b-inv-grab">Bölgeyi seç</button><button type="button" class="btn" id="b-inv-save" disabled>Kaydet</button></div>
+        <div class="msg" id="inv-msg" hidden></div>
+        <div id="inv-shot" style="position: relative; margin-top: 14px; user-select: none; -webkit-user-select: none; cursor: crosshair" hidden>
+          <img id="inv-shot-img" alt="Ekranın görüntüsü" style="display: block; width: 100%; border-radius: 10px" draggable="false">
+          <div id="inv-ring" style="position: absolute; width: 18px; height: 18px; border: 2px solid #fff; border-radius: 50%; transform: translate(-50%, -50%); box-shadow: 0 0 0 2px #000; pointer-events: none" hidden></div>
+          <div id="inv-rect" style="position: absolute; border: 2px solid #c4b3ff; background: rgba(185,166,255,0.18); pointer-events: none" hidden></div>
+        </div>
       </div>
     </section>
 
@@ -655,7 +681,7 @@
     b.addEventListener('click', () => {
       for (const x of document.querySelectorAll('nav button')) x.removeAttribute('aria-current');
       b.setAttribute('aria-current', 'page');
-      for (const id of ['keys', 'music', 'radar', 'settings']) $('#page-' + id).hidden = id !== b.dataset.page;
+      for (const id of ['keys', 'music', 'inv', 'radar', 'settings']) $('#page-' + id).hidden = id !== b.dataset.page;
       if (b.dataset.page === 'radar') loadRadar();
       if (b.dataset.page === 'settings') api().logs().then((t) => { $('#logs').textContent = t; });
     });
@@ -663,6 +689,80 @@
   $('#b-logrefresh').addEventListener('click', () => api().logs().then((t) => { $('#logs').textContent = t; }));
   $('#b-logcopy').addEventListener('click', async () => { const ok = await api().copy_logs(); $('#log-msg').textContent = ok ? 'Kopyalandı: sohbete yapıştırabilirsin (Ctrl+V).' : 'Kopyalanamadı; "Masaüstüne kaydet"i dene.'; });
   $('#b-logsave').addEventListener('click', async () => { const p = await api().save_logs(); $('#log-msg').textContent = p ? 'Kaydedildi: ' + p : 'Kaydedilemedi.'; });
+  // ------------------------------------------------------------ Envanter (E2)
+  const INV = { shot: null, drag: null, rect: null, known: 0 };
+  function invMsg(kind, text) {
+    const m = $('#inv-msg');
+    m.hidden = !text; m.className = 'msg ' + kind; m.textContent = text || '';
+  }
+  function invAge(seen) {
+    if (!S.settings.inv_on) return 'İzleme kapalı';
+    if (seen === null || seen === undefined) return 'Mini çanta henüz görülmedi';
+    if (seen === 0) return 'Canlı';
+    return seen < 60 ? seen + ' sn önce' : Math.floor(seen / 60) + ' dk önce';
+  }
+  async function invLive() {
+    if ($('#page-inv').hidden) return;
+    const st = await api().inv_live(INV.known);
+    if (st.img) {
+      INV.known = st.frame_id;
+      $('#inv-img').src = 'data:image/jpeg;base64,' + st.img;
+      $('#inv-img').hidden = false; $('#inv-empty').hidden = true;
+    }
+    $('#inv-age').textContent = invAge(st.seen);
+    $('#inv-dot').className = 'dot' + (S.settings.inv_on && st.seen === 0 ? ' ok' : (S.settings.inv_on && st.seen !== null ? ' warn' : ''));
+  }
+  $('#s-inv').addEventListener('change', () => {
+    S.settings.inv_on = $('#s-inv').checked;
+    api().save_settings(S.settings);
+    if (S.settings.inv_on && !(S.settings.inv_rect || []).length) invMsg('info', 'Önce bölgeyi seç.');
+  });
+  $('#b-inv-grab').addEventListener('click', async () => {
+    $('#b-inv-grab').disabled = true; invMsg('info', 'Ekran yakalanıyor…');
+    try {
+      const g = await api().inv_grab();
+      if (!g.ok) { invMsg('err', g.error); return; }
+      INV.shot = g; INV.rect = null;
+      $('#inv-shot-img').src = 'data:image/jpeg;base64,' + g.img;
+      $('#inv-shot').hidden = false; $('#inv-rect').hidden = true; $('#b-inv-save').disabled = true;
+      const ring = $('#inv-ring');
+      ring.hidden = !g.mark;
+      if (g.mark) {
+        ring.style.left = ((g.mark[0] - g.ox) * g.scale / g.w * 100) + '%';
+        ring.style.top = ((g.mark[1] - g.oy) * g.scale / g.h * 100) + '%';
+        invMsg('info', 'Çanta bulundu (beyaz halka). Eşya ızgarasının üstüne bir dikdörtgen çiz.');
+      } else {
+        invMsg('err', 'Mini çanta bulunamadı. Oyunda mini çantayı aç (Heybe), sonra tekrar dene.');
+      }
+    } finally { $('#b-inv-grab').disabled = false; }
+  });
+  function invPoint(e) {  // mouse -> fraction of the picture, 0..1
+    const r = $('#inv-shot-img').getBoundingClientRect();
+    return [Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))];
+  }
+  function invDraw(a, b) {
+    const x = Math.min(a[0], b[0]), y = Math.min(a[1], b[1]), w = Math.abs(a[0] - b[0]), h = Math.abs(a[1] - b[1]);
+    const box = $('#inv-rect');
+    Object.assign(box.style, { left: x * 100 + '%', top: y * 100 + '%', width: w * 100 + '%', height: h * 100 + '%' });
+    box.hidden = false;
+    const g = INV.shot;  // fraction -> virtual screen pixels
+    INV.rect = [Math.round(g.ox + x * g.w / g.scale), Math.round(g.oy + y * g.h / g.scale), Math.round(w * g.w / g.scale), Math.round(h * g.h / g.scale)];
+    $('#b-inv-save').disabled = !g.mark || INV.rect[2] < 20 || INV.rect[3] < 20;
+  }
+  $('#inv-shot').addEventListener('mousedown', (e) => { if (INV.shot && INV.shot.mark) { INV.drag = invPoint(e); e.preventDefault(); } });
+  window.addEventListener('mousemove', (e) => { if (INV.drag) invDraw(INV.drag, invPoint(e)); });
+  window.addEventListener('mouseup', (e) => { if (INV.drag) { invDraw(INV.drag, invPoint(e)); INV.drag = null; } });
+  $('#b-inv-save').addEventListener('click', async () => {
+    const r = await api().inv_save(INV.rect);
+    if (!r.ok) { invMsg('err', r.error); return; }
+    S.settings.inv_on = true; S.settings.inv_rect = r.rect; S.settings.inv_mark = r.mark;  // saveSettings sends them back
+    $('#s-inv').checked = true;
+    $('#inv-shot').hidden = true; $('#b-inv-save').disabled = true;
+    INV.known = -1;
+    $('#inv-img').src = 'data:image/jpeg;base64,' + r.preview; $('#inv-img').hidden = false; $('#inv-empty').hidden = true;
+    invMsg('ok', 'Kaydedildi. Canlı görüntü birkaç saniye içinde gelir.');
+  });
+
   function saveSettings() {
     S.settings.autostart = $('#s-auto').checked;
     S.settings.send_volume = $('#s-vol').checked;
@@ -854,6 +954,8 @@
     applyLink(st.link);
     $('#c-app').textContent = 'Plane Radar Deck ' + st.version;
     S.mac = st.platform === 'mac';
+    $('#s-inv').checked = !!S.settings.inv_on;
+    $('#n-inv').hidden = S.mac;  // the screen copy is Windows only
     if (S.mac) {
       $('#t-music').textContent = "Mac'te çalan müziğin (Müzik, Spotify, tarayıcıda YouTube Music…) adı, süresi ve kapağı karta gider; müzik başlayınca kart Müzik ekranına geçer.";
       $('#t-auto').textContent = 'Mac açılınca kendiliğinden başlat (menü çubuğunda)';
@@ -861,6 +963,7 @@
     }
     renderGrid(); renderEditor(); applyLive(st);
     setInterval(async () => { try { applyLive(await api().live()); } catch (_) { /* window closing */ } }, 1000);
+    setInterval(async () => { try { await invLive(); } catch (_) { /* window closing */ } }, 1000);
   }
   if (window.pywebview && window.pywebview.api) start(); else window.addEventListener('pywebviewready', start);
 })();

@@ -14,7 +14,7 @@ import threading
 import time
 
 APP_NAME = "Plane Radar Deck"
-VERSION = "1.14.1"
+VERSION = "1.15.0"
 SINGLE_PORT = 47821  # localhost: a second start asks the first one to show its window
 IS_MAC = sys.platform == "darwin"
 
@@ -197,6 +197,54 @@ class Api:
             log("autostart: %s" % e)
         self._core._send_now()
         return True
+
+    # ------------------------------------------------------------ Envanter (E2)
+    def inv_grab(self):
+        """Every screen, scaled down for the page, and where the Heybe marker is."""
+        if self._core.inv is None:
+            return {"ok": False, "error": "Envanter yalnız Windows'ta çalışır."}
+        import base64
+        import io
+        from deck import inventory
+        img, ox, oy = inventory.grab_all()
+        found = inventory.find_marker(img)
+        mark = [found[0] + ox, found[1] + oy] if found else None
+        self._inv_grab = (img, ox, oy, mark)
+        scale = min(1.0, 1600 / img.width)
+        small = img.resize((max(1, round(img.width * scale)), max(1, round(img.height * scale))))
+        buf = io.BytesIO()
+        small.convert("RGB").save(buf, "JPEG", quality=85)
+        return {"ok": True, "img": base64.b64encode(buf.getvalue()).decode("ascii"),
+                "w": small.width, "h": small.height, "scale": scale, "ox": ox, "oy": oy, "mark": mark}
+
+    def inv_save(self, rect):
+        """rect = [x, y, w, h] in virtual screen pixels, drawn on the last inv_grab picture."""
+        import base64
+        from deck import inventory
+        grab = getattr(self, "_inv_grab", None)
+        rect = inventory.clean_rect([int(round(v)) for v in rect]) if isinstance(rect, list) else []
+        if not grab or not grab[3]:
+            return {"ok": False, "error": "Oyunda mini çantayı açın (Heybe), sonra bölgeyi yeniden seçin."}
+        if not rect:
+            return {"ok": False, "error": "Eşya ızgarasının üstüne daha büyük bir dikdörtgen çizin."}
+        img, ox, oy, mark = grab
+        x, y, w, h = rect
+        part = img.crop((x - ox, y - oy, x - ox + w, y - oy + h))
+        self._core.config.set_settings({"inv_on": True, "inv_rect": rect, "inv_mark": mark})
+        log("inventory: region %s, marker %s" % (rect, mark))
+        return {"ok": True, "rect": rect, "mark": mark,
+                "preview": base64.b64encode(inventory.jpeg(inventory.fit(part))).decode("ascii")}
+
+    def inv_live(self, known=0):
+        """{"seen", "frame_id"} and the picture when frame_id is not `known`."""
+        if self._core.inv is None:
+            return {"seen": None, "frame_id": 0}
+        import base64
+        st = self._core.inv.state()
+        out = {"seen": st["seen"], "frame_id": st["frame_id"]}
+        if st["jpeg"] and st["frame_id"] != known:
+            out["img"] = base64.b64encode(st["jpeg"]).decode("ascii")
+        return out
 
     def send_to_card(self, slots):
         try:

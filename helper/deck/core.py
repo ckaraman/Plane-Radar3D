@@ -5,7 +5,7 @@ import os
 import threading
 import time
 
-from . import blob, browser_link, config, firmware, mic, queue_card
+from . import blob, browser_link, config, firmware, inventory, mic, queue_card
 from .config import Config
 from .perf import PerfLog, Stall, window_line
 from .device import Device
@@ -51,6 +51,22 @@ class Core:
         threading.Thread(target=self._heartbeat, name="heartbeat", daemon=True).start()
         self.feed = Feed(self.device, log=log)
         threading.Thread(target=self._feed_loop, name="feed", daemon=True).start()
+        # Envanter (E2): the WoW bag, shown on the Deck page; Windows only (screen copy).
+        self.inv = None
+        if not config.IS_MAC:
+            self.inv = inventory.Watcher(inventory.win_grab, settings=lambda: dict(self.config.settings))
+            threading.Thread(target=self._inv_loop, name="inventory", daemon=True).start()
+
+    def _inv_loop(self):
+        while True:
+            try:
+                self.inv.tick()
+            except Exception as e:  # noqa: BLE001 - keep watching; say it once a minute at most
+                now = time.monotonic()
+                if now - getattr(self, "_inv_err_at", -60) >= 60:
+                    self._inv_err_at = now
+                    self.log("inventory: %s" % e)
+            time.sleep(1)
 
     def _feed_loop(self):
         """System 2 cards: aircraft, routes and weather from the internet (feed.py)."""
