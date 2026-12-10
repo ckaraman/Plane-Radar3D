@@ -54,7 +54,8 @@ class Core:
         # Envanter (E2): the WoW bag, shown on the Deck page; Windows only (screen copy).
         self.inv = self.inv_sender = None
         if not config.IS_MAC:
-            self.inv = inventory.Watcher(inventory.win_grab, settings=lambda: dict(self.config.settings))
+            self.inv = inventory.Watcher(inventory.win_grab, settings=lambda: dict(self.config.settings),
+                                         find=inventory.win_find)
             self.inv_sender = inventory.Sender(self.inv)  # E3: to the card, from _pump
             threading.Thread(target=self._inv_loop, name="inventory", daemon=True).start()
 

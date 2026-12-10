@@ -19,6 +19,7 @@ from PIL import Image, ImageChops, ImageStat
 CARD_W, CARD_H = 800, 424   # the card's picture area (below the page switcher)
 SQ = 4                      # marker square, screen pixels
 MARK_W, MARK_H = 3 * SQ, SQ
+END_SQ = 6                  # squares of the bottom right marker (a pixel more or less is fine)
 TOL = 40                    # colour tolerance; measured drift in game: 0
 DIFF_LEVEL = 24             # a pixel counts as changed above this, per channel
 JPEG_QUALITY = 80
@@ -43,26 +44,45 @@ def _masks(img, tol):
     return magenta.tobytes(), cyan.tobytes()
 
 
-def find_marker(img, tol=TOL):
-    """Top left of the Heybe marker (magenta square, cyan square right of it) or None.
-    Scans the whole picture: for 'Bölgeyi seç', not for the once-a-second loop."""
-    w, h = img.size
-    mag, cyan = _masks(img, tol)
+def _find(first, second, gap, w, h, x0=0, y0=0):
+    """Top left of a 4x4 area set in mask `first` with one set in `second` gap pixels right
+    of it, at or beyond (x0, y0); None if there is none."""
     run = b"\xff" * SQ
-    i = mag.find(run)
+    i = first.find(run, y0 * w)
     while i >= 0:
         y, x = divmod(i, w)
-        if x + 2 * SQ <= w and y + SQ <= h:
-            ok = True
-            for r in range(SQ):
-                row = (y + r) * w
-                if mag[row + x:row + x + SQ] != run or cyan[row + x + SQ:row + x + 2 * SQ] != run:
-                    ok = False
-                    break
-            if ok:
-                return (x, y)
-        i = mag.find(run, i + 1)
+        if x >= x0 and x + gap + SQ <= w and y + SQ <= h and all(
+                first[r + x:r + x + SQ] == run and second[r + x + gap:r + x + gap + SQ] == run
+                for r in range(y * w, (y + SQ) * w, w)):
+            return (x, y)
+        i = first.find(run, i + 1)
     return None
+
+
+def locate(img, tol=TOL):
+    """Where the bag is: (marker, end). marker = top left of the magenta + cyan squares at
+    its top left, end = the cyan + magenta ones at its bottom right (None: an older Heybe,
+    or something covers it). None without a marker. Scans the whole picture: for 'Bölgeyi
+    seç' and when the marker is gone from its place, not every second."""
+    w, h = img.size
+    magenta, cyan = _masks(img, tol)
+    mark = _find(magenta, cyan, SQ, w, h)
+    if mark is None:
+        return None
+    return mark, _find(cyan, magenta, END_SQ, w, h, mark[0] + SQ, mark[1] + SQ)
+
+
+def move_rect(rect, mark, end, new_mark, new_end):
+    """The picked region on a bag that moved or has another size (another character): it
+    keeps its distance to the bag's corners. Without a saved end (picked with an older
+    Heybe) it only moves. None when that cannot be told."""
+    dx, dy = new_mark[0] - mark[0], new_mark[1] - mark[1]
+    dw = dh = 0
+    if end:
+        if new_end is None:
+            return None
+        dw, dh = new_end[0] - end[0] - dx, new_end[1] - end[1] - dy
+    return clean_rect([rect[0] + dx, rect[1] + dy, rect[2] + dw, rect[3] + dh]) or None
 
 
 def _mean(img, x):
@@ -127,9 +147,11 @@ class Watcher:
     MIN_GAP = 3.0   # s between two new pictures (E3: a transfer takes 1.5-3 s)
     SAFETY = 60.0   # s: grab the grid anyway, for changes the sig square does not tell
     SETTLE = 0.5    # s after a sig change, so the bag has redrawn
+    SEARCH = 5.0    # s between two searches of the whole screen while the marker is gone
 
-    def __init__(self, grab, clock=time.monotonic, settings=dict):
+    def __init__(self, grab, clock=time.monotonic, settings=dict, find=lambda: None):
         self.grab = grab
+        self.find = find    # () -> locate() in virtual screen pixels, or None
         self.clock = clock
         self.settings = settings
         self.lock = threading.Lock()
@@ -147,20 +169,31 @@ class Watcher:
         self.grabbed_at = float("-inf")
         self.made_at = float("-inf")
         self.last = None
+        self.searched_at = float("-inf")
 
     def tick(self):
         st = self.settings() or {}
         rect, mark = clean_rect(st.get("inv_rect")), clean_mark(st.get("inv_mark"))
+        end = clean_mark(st.get("inv_end"))
         if not st.get("inv_on") or not rect or not mark:
             self.visible = False
             return
         now = self.clock()
-        key = (tuple(rect), tuple(mark))
+        key = (tuple(rect), tuple(mark), tuple(end))
         if key != self._key:  # a new region: start over
             self._key = key
             self._reset()
-        mx, my = mark
-        sig = read_marker(self._grab((mx, my, mx + MARK_W, my + MARK_H)))
+            self.mark, self.rect = tuple(mark), rect  # where the bag is now
+        sig = self._read()
+        if sig is None and now - self.searched_at >= self.SEARCH:
+            # Moved, or another character's bag of another size (Heybe holds its bottom).
+            self.searched_at = now
+            found = self._find()
+            moved = found and move_rect(rect, mark, end, *found)
+            if moved:
+                self.mark, self.rect = found[0], moved
+                self.visible = False  # so it takes a new picture at once
+                sig = self._read()
         if sig is None:
             self.visible = False
             return
@@ -173,7 +206,7 @@ class Watcher:
             self.want_at = now
         if self.want_at is None or now < self.want_at or now - self.made_at < self.MIN_GAP:
             return
-        x, y, w, h = rect
+        x, y, w, h = self.rect
         img = self._grab((x, y, x + w, y + h))
         self.want_at = None
         self.grabbed_at = now
@@ -183,6 +216,16 @@ class Watcher:
         data = jpeg(fit(img))
         with self.lock:
             self.frame, self.frame_id, self.made_at = data, self.frame_id + 1, now
+
+    def _read(self):
+        x, y = self.mark
+        return read_marker(self._grab((x, y, x + MARK_W, y + MARK_H)))
+
+    def _find(self):
+        try:
+            return self.find()
+        except Exception:  # as _grab
+            return None
 
     def _grab(self, bbox):
         try:
@@ -292,3 +335,29 @@ def grab_all():
     img = ImageGrab.grab(all_screens=True)
     ox, oy = virtual_origin()
     return img, ox, oy
+
+
+WOW_CLASS = "waApplication Window"
+
+
+def search(img, ox, oy):
+    """locate() on a grab_all() picture, in virtual screen pixels. A window in front that is
+    not the game is left out: the Deck's own page shows the bag, markers included."""
+    import win32gui
+    with _physical_pixels():
+        hwnd = win32gui.GetForegroundWindow()
+        if hwnd and win32gui.GetClassName(hwnd) != WOW_CLASS:
+            x0, y0, x1, y1 = win32gui.GetWindowRect(hwnd)
+            img = img.copy()
+            img.paste((0, 0, 0), (x0 - ox, y0 - oy, x1 - ox, y1 - oy))
+    found = locate(img)
+    return found and tuple(p and (p[0] + ox, p[1] + oy) for p in found)
+
+
+def win_find():
+    """Where the bag is now; only looked for while the game is in front."""
+    import win32gui
+    hwnd = win32gui.GetForegroundWindow()
+    if not hwnd or win32gui.GetClassName(hwnd) != WOW_CLASS:
+        return None
+    return search(*grab_all())

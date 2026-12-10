@@ -253,3 +253,10 @@ Her aşama ayrı denenir (radar projesi kuralları: küçük aşamalar, `ws5` da
 - Değişiklik eşiği ve en az gönderim aralığı.
 - Kartta hangi tabanın paylaşılacağı ve JPEG'in nasıl çizileceği.
 - Eklentinin adı (öneri: Heybe) ve mini ölçek aralığı.
+
+## Ek: çantanın yeri ve boyutu değişince (1.15.1)
+
+- Heybe, çantanın sağ alt köşesine ikinci işareti çizer: 6×6 camgöbeği, sağında 6×6 macenta.
+- Ayar `inv_end`: bu işaretin sol üstü. Eski Heybe ile seçilen bölgede `[]`; o zaman bölge yalnız taşınır, boyutu değişmez.
+- `Watcher`: 12×4 okuma işareti bulamazsa ve oyun öndeyse 5 sn'de bir `locate()` ile bütün ekranı arar. Bölge, çantanın iki köşesine uzaklığını korur (`move_rect`). Alt köşe örtülüyse beklenir.
+- Yeni yer ayara yazılmaz; Deck yeniden açılınca bir kez daha aranır.

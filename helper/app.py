@@ -14,7 +14,7 @@ import threading
 import time
 
 APP_NAME = "Plane Radar Deck"
-VERSION = "1.15.0"
+VERSION = "1.15.1"
 SINGLE_PORT = 47821  # localhost: a second start asks the first one to show its window
 IS_MAC = sys.platform == "darwin"
 
@@ -207,9 +207,10 @@ class Api:
         import io
         from deck import inventory
         img, ox, oy = inventory.grab_all()
-        found = inventory.find_marker(img)
-        mark = [found[0] + ox, found[1] + oy] if found else None
-        self._inv_grab = (img, ox, oy, mark)
+        found = inventory.search(img, ox, oy)
+        mark = list(found[0]) if found else None
+        end = list(found[1]) if found and found[1] else []  # [] with an older Heybe
+        self._inv_grab = (img, ox, oy, mark, end)
         scale = min(1.0, 1600 / img.width)
         small = img.resize((max(1, round(img.width * scale)), max(1, round(img.height * scale))))
         buf = io.BytesIO()
@@ -227,12 +228,12 @@ class Api:
             return {"ok": False, "error": "Oyunda mini çantayı açın (Heybe), sonra bölgeyi yeniden seçin."}
         if not rect:
             return {"ok": False, "error": "Eşya ızgarasının üstüne daha büyük bir dikdörtgen çizin."}
-        img, ox, oy, mark = grab
+        img, ox, oy, mark, end = grab
         x, y, w, h = rect
         part = img.crop((x - ox, y - oy, x - ox + w, y - oy + h))
-        self._core.config.set_settings({"inv_on": True, "inv_rect": rect, "inv_mark": mark})
-        log("inventory: region %s, marker %s" % (rect, mark))
-        return {"ok": True, "rect": rect, "mark": mark,
+        self._core.config.set_settings({"inv_on": True, "inv_rect": rect, "inv_mark": mark, "inv_end": end})
+        log("inventory: region %s, marker %s, end %s" % (rect, mark, end))
+        return {"ok": True, "rect": rect, "mark": mark, "end": end,
                 "preview": base64.b64encode(inventory.jpeg(inventory.fit(part))).decode("ascii")}
 
     def inv_live(self, known=0):

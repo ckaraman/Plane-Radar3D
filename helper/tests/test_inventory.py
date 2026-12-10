@@ -13,6 +13,11 @@ from deck import inventory as inv  # noqa: E402
 MAGENTA, CYAN, SIG_A, SIG_B = (255, 0, 255), (0, 255, 255), (255, 0, 0), (0, 255, 0)
 
 
+def find_marker(img):
+    found = inv.locate(img)
+    return found and found[0]
+
+
 def screen(w=400, h=200, bg=(20, 40, 60)):
     return Image.new("RGB", (w, h), bg)
 
@@ -28,38 +33,38 @@ def put_marker(img, x, y, sig=SIG_A, magenta=MAGENTA, cyan=CYAN):
 # ------------------------------------------------------------------ find_marker
 
 def test_find_marker():
-    assert inv.find_marker(put_marker(screen(), 123, 77)) == (123, 77)
+    assert find_marker(put_marker(screen(), 123, 77)) == (123, 77)
 
 
 def test_find_marker_within_tolerance():
     img = put_marker(screen(), 10, 10, magenta=(230, 25, 240), cyan=(20, 235, 220))
-    assert inv.find_marker(img) == (10, 10)
+    assert find_marker(img) == (10, 10)
 
 
 def test_find_marker_needs_both_colours():
     img = screen()
     ImageDraw.Draw(img).rectangle((50, 50, 53, 53), fill=MAGENTA)  # magenta alone
     ImageDraw.Draw(img).rectangle((80, 50, 87, 53), fill=MAGENTA)  # 8 wide magenta, no cyan
-    assert inv.find_marker(img) is None
+    assert find_marker(img) is None
 
 
 def test_find_marker_skips_lookalike_first():
     img = screen()
     ImageDraw.Draw(img).rectangle((5, 5, 8, 8), fill=MAGENTA)  # a pink thing on the screen
     put_marker(img, 200, 120)
-    assert inv.find_marker(img) == (200, 120)
+    assert find_marker(img) == (200, 120)
 
 
 def test_find_marker_cut_at_edge():
     img = put_marker(screen(), 394, 50)  # cyan half off the picture
-    assert inv.find_marker(img) is None
+    assert find_marker(img) is None
 
 
 def test_find_marker_is_fast_on_a_wide_screen():
     import time
     img = put_marker(screen(3440, 1440), 3000, 1300)
     t = time.perf_counter()
-    assert inv.find_marker(img) == (3000, 1300)
+    assert find_marker(img) == (3000, 1300)
     assert time.perf_counter() - t < 1.0
 
 
@@ -388,3 +393,126 @@ def test_sender_reset_sends_again():
     s.reset()  # the card came back (it may have restarted)
     s.pump(d)
     assert len(d.sent) == 2 and len(d.states) == 2
+
+
+# ------------------------------------------------------------------ the bag moved (1.15.1)
+
+def put_end(img, x, y, w1=6, w2=6):
+    """Heybe's bottom right marker: cyan, then magenta."""
+    d = ImageDraw.Draw(img)
+    d.rectangle((x, y, x + w1 - 1, y + 5), fill=CYAN)
+    d.rectangle((x + w1, y, x + w1 + w2 - 1, y + 5), fill=MAGENTA)
+    return img
+
+
+def test_locate_both_corners():
+    img = put_end(put_marker(screen(), 50, 40), 300, 150)
+    assert inv.locate(img) == ((50, 40), (300, 150))
+
+
+def test_locate_without_end_marker():
+    assert inv.locate(put_marker(screen(), 50, 40)) == ((50, 40), None)  # an older Heybe
+    assert inv.locate(put_end(screen(), 300, 150)) is None
+
+
+def test_locate_end_squares_a_pixel_off():
+    for w1, w2 in ((5, 6), (7, 6), (6, 5), (6, 7)):
+        mark, end = inv.locate(put_end(put_marker(screen(), 50, 40), 300, 150, w1, w2))
+        assert mark == (50, 40) and abs(end[0] - 300) <= 1 and end[1] == 150, (w1, w2)
+
+
+def test_locate_end_is_below_and_right_of_the_marker():
+    img = put_end(put_marker(screen(), 100, 100), 20, 10)
+    assert inv.locate(put_end(img, 300, 150)) == ((100, 100), (300, 150))
+
+
+def test_move_rect():
+    r = [60, 70, 300, 80]
+    assert inv.move_rect(r, [50, 40], [400, 200], (50, 40), (400, 200)) == r
+    assert inv.move_rect(r, [50, 40], [400, 200], (50, 10), (400, 200)) == [60, 40, 300, 110]  # two rows more
+    assert inv.move_rect(r, [50, 40], [], (55, 42), (400, 200)) == [65, 72, 300, 80]  # old region: moved only
+    assert inv.move_rect(r, [50, 40], [400, 200], (50, 40), None) is None  # corner covered: size unknown
+    assert inv.move_rect(r, [50, 40], [400, 200], (50, 135), (400, 200)) is None  # nothing left
+
+
+class MovingWorld(World):
+    """The marker is only where the bag is; find() is the full-screen search."""
+
+    def __init__(self):
+        super().__init__()
+        self.at, self.end, self.finds, self.front = (500, 590), (790, 700), 0, True
+        self.settings["inv_end"] = [790, 700]
+
+    def grab(self, bbox):
+        self.grabs.append(bbox)
+        if bbox[2] - bbox[0] == 12:
+            here = self.marker and bbox[:2] == self.at
+            return put_marker(screen(12, 4), 0, 0, sig=self.sig) if here else screen(12, 4)
+        return screen(bbox[2] - bbox[0], bbox[3] - bbox[1], (50, 50, 50))
+
+    def find(self):
+        if not self.front:
+            return None
+        self.finds += 1
+        return (self.at, self.end) if self.marker else None
+
+
+def mover(w):
+    return inv.Watcher(w.grab, clock=lambda: w.t, settings=lambda: w.settings, find=w.find)
+
+
+def test_watcher_follows_the_bag_to_another_character():
+    w = MovingWorld()
+    x = mover(w)
+    run(w, x, 5)
+    assert w.finds == 0 and x.state()["frame_id"] == 1
+    w.at = (500, 560)  # a bag one row taller
+    run(w, x, 7)
+    assert w.grid_grabs()[-1] == (500, 570, 800, 680)
+    assert x.state()["frame_id"] == 2 and x.state()["seen"] == 0
+    n = w.finds
+    run(w, x, 20)
+    assert w.finds == n  # found: back to the 12x4 pixels
+
+
+def test_watcher_searches_seldom_while_the_bag_is_away():
+    w = MovingWorld()
+    x = mover(w)
+    run(w, x, 5)
+    w.marker = False  # big or closed
+    run(w, x, 30)
+    assert 5 <= w.finds <= 7
+
+
+def test_watcher_search_waits_for_the_game():
+    w = MovingWorld()
+    x = mover(w)
+    run(w, x, 5)
+    w.at, w.front = (500, 560), False
+    run(w, x, 10)
+    assert x.state()["seen"] >= 9
+    w.front = True
+    run(w, x, 6)
+    assert x.state()["seen"] == 0
+
+
+def test_watcher_ignores_a_bag_without_its_corner():
+    w = MovingWorld()
+    x = mover(w)
+    run(w, x, 5)
+    w.at, w.end = (500, 560), None  # a tooltip over the corner
+    run(w, x, 10)
+    assert x.state()["frame_id"] == 1
+    w.end = (790, 700)
+    run(w, x, 8)
+    assert x.state()["frame_id"] == 2
+
+
+def test_config_keeps_the_end_marker(tmp_path):
+    from deck.config import Config
+    c = Config(str(tmp_path / "c.json"))
+    assert c.settings["inv_end"] == []
+    c.set_settings({"inv_end": [790, 700]})
+    assert Config(str(tmp_path / "c.json")).settings["inv_end"] == [790, 700]
+    c.set_settings({"inv_end": [1]})
+    assert c.settings["inv_end"] == []

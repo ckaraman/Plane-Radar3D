@@ -63,6 +63,7 @@ DEFAULT_SETTINGS = {
     "inv_on": False,            # Envanter: watch the WoW bag (Heybe add-on marker)
     "inv_rect": [],             # Envanter: item grid, [x, y, w, h] in virtual screen pixels
     "inv_mark": [],             # Envanter: marker top left, [x, y] in virtual screen pixels
+    "inv_end": [],              # Envanter: the bag's bottom right marker, [x, y], as inv_mark
 }
 
 
@@ -70,6 +71,7 @@ def _clean_inv(settings):
     from .inventory import clean_mark, clean_rect
     settings["inv_rect"] = clean_rect(settings.get("inv_rect"))
     settings["inv_mark"] = clean_mark(settings.get("inv_mark"))
+    settings["inv_end"] = clean_mark(settings.get("inv_end"))
 
 
 class Config:

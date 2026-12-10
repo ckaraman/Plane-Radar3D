@@ -758,7 +758,7 @@
   $('#b-inv-save').addEventListener('click', async () => {
     const r = await api().inv_save(INV.rect);
     if (!r.ok) { invMsg('err', r.error); return; }
-    S.settings.inv_on = true; S.settings.inv_rect = r.rect; S.settings.inv_mark = r.mark;  // saveSettings sends them back
+    S.settings.inv_on = true; S.settings.inv_rect = r.rect; S.settings.inv_mark = r.mark; S.settings.inv_end = r.end;  // saveSettings sends them back
     $('#s-inv').checked = true;
     $('#inv-shot').hidden = true; $('#b-inv-save').disabled = true;
     INV.known = -1;
